@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Orb Compass</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="header">
+        <h1 class="title">Orb Compass</h1>
+        <p class="subtitle">
+          Ask for what you need and follow the glow.
+        </p>
+      </header>
+
+      <section class="controls">
+        <button id="voice-button" class="voice-button" aria-label="Start voice search">
+          Hold to Speak
+        </button>
+        <div class="input-wrapper">
+          <input
+            type="text"
+            id="query-input"
+            class="query-input"
+            placeholder="Try 'water', 'coffee', or 'home'"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="search-button" class="search-button" aria-label="Search">
+            Go
+          </button>
+        </div>
+        <p id="status-text" class="status-text"></p>
+      </section>
+
+      <section class="orb-section">
+        <div class="orb">
+          <div class="orb-glow"></div>
+          <div class="orb-pointer" id="orb-pointer"></div>
+          <div class="orb-marker" id="orb-marker"></div>
+        </div>
+        <div class="destination-info">
+          <h2 id="destination-name" class="destination-name">Awaiting intent</h2>
+          <p id="destination-distance" class="destination-distance"></p>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          Enable motion, microphone, and location permissions for the full experience.
+        </p>
+      </footer>
+    </main>
+
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
