@@ -4,9 +4,10 @@ Experimental web prototype for a tactile, voice-driven compass orb that guides y
 
 ## Features
 - Voice or manual query entry triggers a nearby place lookup (powered by OpenStreetMap's Nominatim API).
-- Animated orb with glow, pointer, and proximity pulse. The pointer aligns with the phone's heading via `DeviceOrientationEvent`.
+- Animated orb with layered parallax, 2D pointer, and tilt-driven depth. The orb reacts to phone pitch/roll via `DeviceOrientationEvent`.
+- Smart intent feed that writes back conversational cues (direction, distance, context hints) and curates quick intents for one-tap requests.
 - Distance readout updates in real time as you move; subtle haptic feedback (`navigator.vibrate`) fires once you draw close.
-- Graceful fallback when motion permissions are denied: the pointer stays north-aligned but still shows the bearing.
+- Graceful fallback when motion permissions are denied: the orb reverts to flat mode but still shows the bearing.
 
 ## Getting Started
 1. Serve the project (any static file server works). Example: `python -m http.server 8080`.
@@ -14,8 +15,9 @@ Experimental web prototype for a tactile, voice-driven compass orb that guides y
 3. Grant location, motion/compass, and microphone permissions when prompted.
 4. Hold the **Hold to Speak** button and say what you are after, or type it and tap **Go**.
 
-### Saved intents (concept)
-For now the app leans into what you say or type. To evoke the "saved categories" idea, pre-populate the input with whatever intent you want to recall, then tap **Go**. A fuller implementation would persist favorite intents to `localStorage` and offer a tactile chip carousel to pull them into focus.
+### Smart replies & quick intents
+- The "Signal" feed surfaces tailored replies such as estimated walking time, compass headings, or contextual nudges based on the intent (water, coffee, quiet spot, etc.).
+- Quick intents offer a small chip collection ("Water", "Coffee", "Transit"...) that trigger an immediate search. Extend this array in `main.js` (`baseIntents`) or persist user favorites to make it personal.
 
 ## Configuration Notes
 - The default search radius biases to roughly a 6 km square around the user's current position. Adjust `delta` in `main.js` (`fetchDestination`) for broader or tighter hunts.
@@ -23,6 +25,7 @@ For now the app leans into what you say or type. To evoke the "saved categories"
 - Nominatim requests must respect their usage policy:
   - Host the app behind a domain with a meaningful `Referer`.
   - Consider running your own proxy or geocoder for production use and caching frequent intents (water, washroom, etc.).
+- Device tilt drives the orb's parallax layers. On platforms that mask motion sensors, the orb will stay in flat mode and the feed will call this out.
 
 ## Roadmap Ideas
 1. **Saved crystals:** A swipeable row of intent "orbs" that store user-defined shortcuts (water, home, coffee) with contextual color palettes.
