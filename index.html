@@ -35,23 +35,14 @@
         <p id="status-text" class="status-text"></p>
       </section>
 
-      <section class="suggestion-panel">
-        <h2 class="panel-title">Quick intents</h2>
-        <div id="suggestion-chips" class="chip-grid"></div>
-      </section>
-
-      <section class="smart-feed" aria-live="polite">
-        <h2 class="panel-title">Signal</h2>
-        <ul id="smart-feed" class="feed-list" role="log"></ul>
+      <section class="hud" aria-live="polite" role="status">
+        <p id="hud-message" class="hud-message">Ask for what you need.</p>
       </section>
 
       <section class="orb-section">
         <div class="orb" id="orb">
           <div class="orb-shell" id="orb-shell">
-            <div class="orb-backlight"></div>
-            <div class="orb-atmosphere"></div>
-            <div class="orb-glow"></div>
-            <div class="orb-scan"></div>
+            <canvas id="orb-canvas" class="orb-canvas"></canvas>
             <div class="orb-pointer" id="orb-pointer"></div>
             <div class="orb-marker" id="orb-marker"></div>
           </div>

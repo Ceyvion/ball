@@ -6,9 +6,13 @@ const pointerEl = document.getElementById("orb-pointer");
 const markerEl = document.getElementById("orb-marker");
 const destinationNameEl = document.getElementById("destination-name");
 const destinationDistanceEl = document.getElementById("destination-distance");
-const suggestionChipsEl = document.getElementById("suggestion-chips");
-const smartFeedEl = document.getElementById("smart-feed");
+const hudMessageEl = document.getElementById("hud-message");
 const orbEl = document.getElementById("orb");
+const orbCanvas = document.getElementById("orb-canvas");
+
+const NOMINATIM_BASE = "https://nominatim.openstreetmap.org/search";
+const CLOSE_DISTANCE_METERS = 35;
+const WALKING_METERS_PER_MIN = 80;
 
 const state = {
   position: null,
@@ -18,25 +22,46 @@ const state = {
   recognition: null,
   orientationPermission: false,
   vibrated: false,
-  tilt: { x: 0, y: 0 },
+  tilt: { x: 0, y: 0 }, // degrees
   locationAcknowledged: false,
   orientationAcknowledged: false,
   locationPendingNotified: false,
+  orbRenderer: null,
 };
 
-const NOMINATIM_BASE = "https://nominatim.openstreetmap.org/search";
-const CLOSE_DISTANCE_METERS = 35;
-const MAX_FEED_ITEMS = 5;
-const WALKING_METERS_PER_MIN = 80;
+function setStatus(message, tone = "neutral") {
+  statusText.textContent = message;
+  statusText.dataset.tone = tone;
+}
 
-const baseIntents = [
-  { label: "Water", query: "water" },
-  { label: "Coffee", query: "coffee shop" },
-  { label: "Comfort food", query: "comfort food" },
-  { label: "Recharge", query: "charging station" },
-  { label: "Transit", query: "train station" },
-  { label: "Quiet spot", query: "quiet park" },
-];
+function setHudMessage(message) {
+  if (message) {
+    hudMessageEl.textContent = message;
+  }
+}
+
+function toRadians(deg) {
+  return (deg * Math.PI) / 180;
+}
+
+function toDegrees(rad) {
+  return (rad * 180) / Math.PI;
+}
+
+function formatDistance(meters) {
+  if (meters == null) {
+    return "";
+  }
+  if (meters < 1000) {
+    return `${Math.round(meters)} m away`;
+  }
+  const km = meters / 1000;
+  return `${km.toFixed(km < 10 ? 1 : 0)} km away`;
+}
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
 
 const compassPoints = [
   "N",
@@ -57,73 +82,9 @@ const compassPoints = [
   "NNW",
 ];
 
-function clamp(value, min, max) {
-  return Math.min(Math.max(value, min), max);
-}
-
-function pushSmartMessage(message, tone = "insight") {
-  if (!smartFeedEl || !message) {
-    return;
-  }
-
-  const item = document.createElement("li");
-  item.className = "feed-item";
-  const finalTone = tone ?? "insight";
-  if (finalTone) {
-    item.dataset.tone = finalTone;
-  }
-  item.textContent = message;
-  smartFeedEl.prepend(item);
-
-  while (smartFeedEl.children.length > MAX_FEED_ITEMS) {
-    smartFeedEl.removeChild(smartFeedEl.lastChild);
-  }
-}
-
-function renderSuggestionChips() {
-  if (!suggestionChipsEl) {
-    return;
-  }
-
-  suggestionChipsEl.innerHTML = "";
-  baseIntents.forEach(({ label, query }) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "chip";
-    button.textContent = label;
-    button.addEventListener("click", async () => {
-      queryInput.value = query;
-      await ensureOrientationPermission();
-      await handleSearch(query);
-    });
-    suggestionChipsEl.appendChild(button);
-  });
-}
-
-function setStatus(message, tone = "neutral") {
-  statusText.textContent = message;
-  statusText.dataset.tone = tone;
-}
-
-function formatDistance(meters) {
-  if (meters == null) {
-    return "";
-  }
-
-  if (meters < 1000) {
-    return `${Math.round(meters)} m away`;
-  }
-
-  const km = meters / 1000;
-  return `${km.toFixed(km < 10 ? 1 : 0)} km away`;
-}
-
-function toRadians(deg) {
-  return (deg * Math.PI) / 180;
-}
-
-function toDegrees(rad) {
-  return (rad * 180) / Math.PI;
+function bearingToCompass(bearing) {
+  const index = Math.round(bearing / 22.5) % compassPoints.length;
+  return compassPoints[index];
 }
 
 function computeBearing(from, to) {
@@ -137,11 +98,6 @@ function computeBearing(from, to) {
     Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
   const bearing = toDegrees(Math.atan2(y, x));
   return (bearing + 360) % 360;
-}
-
-function bearingToCompass(bearing) {
-  const index = Math.round(bearing / 22.5) % compassPoints.length;
-  return compassPoints[index];
 }
 
 function computeDistance(from, to) {
@@ -162,7 +118,6 @@ function estimateWalkMinutes(distanceMeters) {
   if (distanceMeters == null) {
     return null;
   }
-
   return Math.max(1, Math.round(distanceMeters / WALKING_METERS_PER_MIN));
 }
 
@@ -171,76 +126,15 @@ function updateProximity(distanceMeters) {
     return;
   }
 
-  if (distanceMeters == null) {
-    orbEl.style.setProperty("--proximity", "0");
-    return;
-  }
-
-  const normalized = clamp(1 - Math.min(distanceMeters, 1200) / 1200, 0, 1);
+  const normalized =
+    distanceMeters == null
+      ? 0
+      : clamp(1 - Math.min(distanceMeters, 1200) / 1200, 0, 1);
   orbEl.style.setProperty("--proximity", normalized.toFixed(3));
-}
 
-function updateOrbTilt(beta, gamma) {
-  if (!orbEl) {
-    return;
+  if (state.orbRenderer) {
+    state.orbRenderer.proximity = normalized;
   }
-
-  if (typeof beta !== "number" || typeof gamma !== "number") {
-    return;
-  }
-
-  const clampedBeta = clamp(beta, -45, 45);
-  const clampedGamma = clamp(gamma, -45, 45);
-  const ratioX = clampedBeta / 45;
-  const ratioY = clampedGamma / 45;
-
-  const tiltX = ratioX * 18;
-  const tiltY = -ratioY * 18;
-  const shiftX = ratioY * 18;
-  const shiftY = ratioX * 14;
-
-  state.tilt = { x: tiltX, y: tiltY };
-  orbEl.style.setProperty("--tilt-x", `${tiltX.toFixed(2)}deg`);
-  orbEl.style.setProperty("--tilt-y", `${tiltY.toFixed(2)}deg`);
-  orbEl.style.setProperty("--tilt-x-ratio", ratioX.toFixed(3));
-  orbEl.style.setProperty("--tilt-y-ratio", ratioY.toFixed(3));
-  orbEl.style.setProperty("--tilt-shift-x", `${shiftX.toFixed(2)}px`);
-  orbEl.style.setProperty("--tilt-shift-y", `${shiftY.toFixed(2)}px`);
-}
-
-function craftSmartReply({ query, destination, distance, bearing }) {
-  if (!destination || distance == null || bearing == null) {
-    return "";
-  }
-
-  const direction = bearingToCompass(bearing);
-  const minutes = estimateWalkMinutes(distance);
-  const lowerQuery = (query ?? "").toLowerCase();
-  let response;
-
-  if (distance < 60) {
-    response = `${destination.name} should be right around you. Spin slowly and feel for the haptic buzz.`;
-  } else if (distance < 300) {
-    response = `${destination.name} is a ${minutes}-minute drift ${direction}. Keep the orb lined up until it pulses.`;
-  } else if (distance < 1500) {
-    response = `Aim ${direction} and expect roughly ${minutes} minutes on foot to reach ${destination.name}.`;
-  } else {
-    response = `${destination.name} sits ${formatDistance(distance)} ${direction}. Might be worth hopping on wheels.`;
-  }
-
-  if (lowerQuery.includes("water") || lowerQuery.includes("hydration")) {
-    response += " Scout for fountains or corner stores en route.";
-  } else if (lowerQuery.includes("coffee")) {
-    response += " Bonus: morning roasters often hide along side streets; keep your senses open.";
-  } else if (lowerQuery.includes("home")) {
-    response += " Say the word if you want this pinned as a favorite intent.";
-  } else if (lowerQuery.includes("charging")) {
-    response += " Charging bays usually tuck near parking garages or big box stores.";
-  } else if (lowerQuery.includes("park") || lowerQuery.includes("quiet")) {
-    response += " Let the orb tilt with you to feel the terrain as you close in.";
-  }
-
-  return response;
 }
 
 function updatePointer() {
@@ -273,10 +167,68 @@ function updatePointer() {
     }
     state.vibrated = true;
     if (state.destination) {
-      pushSmartMessage(`${state.destination.name} is within reach. Sweep slowly and let the haptics guide you.`, "success");
+      setHudMessage(`${state.destination.name} is within reach. Slow down and let the orb settle.`);
     }
   } else if (distance >= CLOSE_DISTANCE_METERS) {
     state.vibrated = false;
+  }
+}
+
+function craftHudReply({ query, destination, distance, bearing }) {
+  if (!destination || distance == null || bearing == null) {
+    return "";
+  }
+
+  const direction = bearingToCompass(bearing);
+  const minutes = estimateWalkMinutes(distance);
+  const lowerQuery = (query ?? "").toLowerCase();
+
+  if (distance < 60) {
+    return `${destination.name} should be right around you. Scan slowly for the haptic buzz.`;
+  }
+  if (distance < 300) {
+    return `${destination.name} is a ${minutes}-minute walk ${direction}. Keep the glow lined up until it pulses.`;
+  }
+  if (distance < 1500) {
+    return `Aim ${direction}; expect roughly ${minutes} minutes on foot to reach ${destination.name}.`;
+  }
+
+  let message = `${destination.name} is ${formatDistance(distance)} ${direction}. Consider wheels if you're tired.`;
+
+  if (lowerQuery.includes("water")) {
+    message += " Corner stores and fountains are common along the way.";
+  } else if (lowerQuery.includes("coffee")) {
+    message += " Follow the aroma once you get close.";
+  } else if (lowerQuery.includes("quiet") || lowerQuery.includes("park")) {
+    message += " Let the orb tilt with you to feel the terrain as you near it.";
+  }
+
+  return message;
+}
+
+function updateOrbTilt(beta, gamma) {
+  if (!orbEl) {
+    return;
+  }
+
+  if (typeof beta !== "number" || typeof gamma !== "number") {
+    return;
+  }
+
+  const clampedBeta = clamp(beta, -45, 45);
+  const clampedGamma = clamp(gamma, -45, 45);
+
+  const tiltX = clampedBeta;
+  const tiltY = clampedGamma;
+
+  state.tilt = { x: tiltX, y: tiltY };
+
+  orbEl.style.setProperty("--tilt-x", `${tiltX.toFixed(2)}deg`);
+  orbEl.style.setProperty("--tilt-y", `${-tiltY.toFixed(2)}deg`);
+
+  if (state.orbRenderer) {
+    state.orbRenderer.tiltX = toRadians(tiltX);
+    state.orbRenderer.tiltY = toRadians(tiltY);
   }
 }
 
@@ -291,7 +243,7 @@ function handleOrientation(event) {
   if (typeof event.beta === "number" || typeof event.gamma === "number") {
     updateOrbTilt(event.beta, event.gamma);
     if (!state.orientationAcknowledged) {
-      pushSmartMessage("Motion sensors synced. Tilt the orb to feel its depth.", "success");
+      setHudMessage("Compass aligned. Tilt your phone to feel depth in the orb.");
       state.orientationAcknowledged = true;
     }
   }
@@ -316,25 +268,25 @@ async function ensureOrientationPermission() {
       state.orientationPermission = false;
     }
   } else {
-    // Assume non iOS Safari environments can handle orientation without explicit permission.
     state.orientationPermission = true;
   }
 
   if (state.orientationPermission) {
-    if (!state.orientationAcknowledged) {
-      pushSmartMessage("Compass unlocked. Tilt to paint parallax into the orb.", "insight");
-    }
     window.addEventListener("deviceorientationabsolute", handleOrientation);
     window.addEventListener("deviceorientation", handleOrientation);
+    if (!state.orientationAcknowledged) {
+      setHudMessage("Compass unlocked. Tilt and spin to feel the orb breathe.");
+    }
   } else {
     setStatus("Motion access denied. Pointer will not align.", "warn");
-    pushSmartMessage("Motion access declined. The orb will stay in flat mode.", "warn");
+    setHudMessage("Motion access denied. The orb will stay flat, but heading still works.");
   }
 }
 
 function startGeolocation() {
   if (!("geolocation" in navigator)) {
     setStatus("Location not supported on this device.", "error");
+    setHudMessage("Location unavailable. The orb needs a fix to guide you.");
     return;
   }
 
@@ -349,7 +301,7 @@ function startGeolocation() {
       if (!state.locationAcknowledged) {
         const lat = position.coords.latitude.toFixed(3);
         const lon = position.coords.longitude.toFixed(3);
-        pushSmartMessage(`Locked onto you near ${lat}°, ${lon}°. The orb now knows your footing.`, "success");
+        setHudMessage(`Locked near ${lat}°, ${lon}°. Ask for what you need.`);
         state.locationAcknowledged = true;
       }
       updatePointer();
@@ -358,10 +310,10 @@ function startGeolocation() {
       console.warn("Geolocation error", error);
       if (error.code === error.PERMISSION_DENIED) {
         setStatus("Location permission denied.", "error");
-        pushSmartMessage("Location access denied. The orb can't guide without a fix.", "error");
+        setHudMessage("Location access denied. Enable it for precise guidance.");
       } else {
         setStatus("Unable to fetch location.", "error");
-        pushSmartMessage("Struggling to read your position. Step into clearer sky or try again.", "warn");
+        setHudMessage("Still looking for your position. Step outside or retry.");
       }
     },
     {
@@ -385,10 +337,9 @@ async function fetchDestination(query) {
     extratags: "1",
   });
 
-  // Bias towards current location by providing viewbox (small square around user)
   const lat = state.position.latitude;
   const lon = state.position.longitude;
-  const delta = 0.06; // roughly ~6km window
+  const delta = 0.06;
   params.set("viewbox", `${lon - delta},${lat + delta},${lon + delta},${lat - delta}`);
   params.set("bounded", "1");
 
@@ -400,17 +351,13 @@ async function fetchDestination(query) {
         "Accept-Language": "en",
       },
     });
-
     if (!response.ok) {
       throw new Error(`Search failed: ${response.status}`);
     }
-
     const results = await response.json();
     if (!Array.isArray(results) || results.length === 0) {
       return null;
     }
-
-    // Nominatim returns strings; convert to floats.
     const best = results[0];
     return {
       name: best.display_name?.split(",")[0] ?? query,
@@ -419,7 +366,8 @@ async function fetchDestination(query) {
     };
   } catch (error) {
     console.warn("Destination lookup failed", error);
-    setStatus("Lookup failed. Try again in a moment.", "error");
+    setStatus("Lookup failed. Try again soon.", "error");
+    setHudMessage("The search timed out. Give it a beat and try again.");
     return null;
   }
 }
@@ -428,19 +376,21 @@ async function handleSearch(query) {
   const trimmed = (query ?? "").trim();
   if (!trimmed) {
     setStatus("Say or type something to find.", "warn");
+    setHudMessage("Try asking for water, coffee, or anything you need.");
     return;
   }
 
   if (!state.position) {
     setStatus("Waiting on your location.", "warn");
     if (!state.locationPendingNotified) {
-      pushSmartMessage("Hold on, locking your position before charting the path.", "warn");
+      setHudMessage("Hold on—still locking your position before plotting the way.");
       state.locationPendingNotified = true;
     }
     return;
   }
 
   setStatus("Looking for the best match…");
+  setHudMessage(`Listening for a signal: ${trimmed}.`);
 
   const destination = await fetchDestination(trimmed);
   if (!destination) {
@@ -449,24 +399,26 @@ async function handleSearch(query) {
     destinationNameEl.textContent = "No signal found";
     destinationDistanceEl.textContent = "";
     updatePointer();
-    pushSmartMessage("No obvious match nearby. Try a more specific vibe or broaden the radius.", "warn");
+    setHudMessage("No obvious match nearby. Try a different hint or broaden the intent.");
     return;
   }
 
   state.destination = destination;
   destinationNameEl.textContent = destination.name;
   setStatus(`Guiding you to ${destination.name}.`, "success");
+
   if (state.position) {
     const bearing = computeBearing(state.position, destination);
     const distance = computeDistance(state.position, destination);
-    const reply = craftSmartReply({
+    const reply = craftHudReply({
       query: trimmed,
       destination,
       distance,
       bearing,
     });
-    pushSmartMessage(reply, distance < CLOSE_DISTANCE_METERS ? "success" : "insight");
+    setHudMessage(reply);
   }
+
   updatePointer();
 }
 
@@ -490,7 +442,7 @@ function setupVoice() {
     voiceButton.classList.add("listening");
     voiceButton.textContent = "Listening…";
     setStatus("Speak your intent.");
-    pushSmartMessage("I'm listening. Whisper what you need and I'll orient you.", "insight");
+    setHudMessage("I'm listening. Tell me what you're after.");
   });
 
   recognition.addEventListener("end", () => {
@@ -505,14 +457,14 @@ function setupVoice() {
       .map((result) => result[0].transcript)
       .join(" ");
     queryInput.value = transcript;
-    pushSmartMessage(`Heard "${transcript.trim()}". Mapping the clearest route.`, "insight");
+    setHudMessage(`Heard "${transcript.trim()}". Mapping the clearest path.`);
     await handleSearch(transcript);
   });
 
   recognition.addEventListener("error", (event) => {
     console.warn("Voice error", event.error);
     setStatus("Didn't catch that. Try again.", "error");
-    pushSmartMessage("The mic fizzled. Try again or tap an intent.", "warn");
+    setHudMessage("The mic fizzled—press and try again.");
   });
 
   state.recognition = recognition;
@@ -530,9 +482,6 @@ function setupVoice() {
     }
   };
 
-  voiceButton.addEventListener("mousedown", startListening);
-  voiceButton.addEventListener("touchstart", startListening);
-
   const stopListening = (event) => {
     if (event) {
       event.preventDefault();
@@ -542,6 +491,8 @@ function setupVoice() {
     }
   };
 
+  voiceButton.addEventListener("mousedown", startListening);
+  voiceButton.addEventListener("touchstart", startListening);
   voiceButton.addEventListener("mouseup", stopListening);
   voiceButton.addEventListener("mouseleave", stopListening);
   voiceButton.addEventListener("touchend", stopListening);
@@ -550,32 +501,195 @@ function setupVoice() {
 function setupManualSearch() {
   const initiateSearch = async () => {
     await ensureOrientationPermission();
-    const query = queryInput.value;
-    const trimmed = (query ?? "").trim();
-    if (trimmed) {
-      pushSmartMessage(`Scanning for ${trimmed}.`, "insight");
-    }
-    await handleSearch(query);
+    await handleSearch(queryInput.value);
   };
 
   searchButton.addEventListener("click", initiateSearch);
   queryInput.addEventListener("keydown", async (event) => {
     if (event.key === "Enter") {
       await ensureOrientationPermission();
-      const query = queryInput.value;
-      const trimmed = (query ?? "").trim();
-      if (trimmed) {
-        pushSmartMessage(`Scanning for ${trimmed}.`, "insight");
-      }
-      await handleSearch(query);
+      await handleSearch(queryInput.value);
     }
   });
 }
 
+function createShader(gl, type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const info = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(`Shader compile failed: ${info}`);
+  }
+  return shader;
+}
+
+function createProgram(gl, vertexSource, fragmentSource) {
+  const program = gl.createProgram();
+  const vertexShader = createShader(gl, gl.VERTEX_SHADER, vertexSource);
+  const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
+  gl.attachShader(program, vertexShader);
+  gl.attachShader(program, fragmentShader);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const info = gl.getProgramInfoLog(program);
+    throw new Error(`Program link failed: ${info}`);
+  }
+  gl.deleteShader(vertexShader);
+  gl.deleteShader(fragmentShader);
+  return program;
+}
+
+function initOrbRenderer() {
+  if (!orbCanvas) {
+    return null;
+  }
+
+  const gl = orbCanvas.getContext("webgl", { alpha: true, antialias: true });
+  if (!gl) {
+    console.warn("WebGL unavailable; falling back to CSS orb.");
+    return null;
+  }
+
+  const vertexSource = `
+    attribute vec2 a_position;
+    varying vec2 v_uv;
+    void main() {
+      v_uv = a_position * 0.5 + 0.5;
+      gl_Position = vec4(a_position, 0.0, 1.0);
+    }
+  `;
+
+  const fragmentSource = `
+    precision highp float;
+    varying vec2 v_uv;
+    uniform vec2 u_resolution;
+    uniform float u_time;
+    uniform float u_proximity;
+    uniform vec2 u_tilt;
+
+    mat2 rotate(float a) {
+      float c = cos(a);
+      float s = sin(a);
+      return mat2(c, -s, s, c);
+    }
+
+    void main() {
+      vec2 uv = v_uv * 2.0 - 1.0;
+      uv.x *= u_resolution.x / u_resolution.y;
+
+      float radius = length(uv);
+      if (radius > 1.0) {
+        discard;
+      }
+
+      float z = sqrt(max(0.0, 1.0 - dot(uv, uv)));
+      vec3 normal = vec3(uv, z);
+
+      // Apply tilt
+      normal.yz = rotate(u_tilt.x) * normal.yz;
+      normal.xz = rotate(u_tilt.y) * normal.xz;
+
+      vec3 lightDir = normalize(vec3(0.4, 0.6, 1.0));
+      float diffuse = max(dot(normal, lightDir), 0.0);
+      float fresnel = pow(1.0 - max(dot(normal, vec3(0.0, 0.0, 1.0)), 0.0), 2.4);
+
+      float pulse = 0.2 * sin(u_time * 0.6 + radius * 3.5);
+      float swirl = 0.15 * sin(u_time * 1.1 + normal.x * 6.0 + normal.y * 4.0);
+
+      vec3 baseColor = mix(vec3(0.04, 0.09, 0.22), vec3(0.1, 0.22, 0.45), diffuse + pulse);
+      baseColor += vec3(0.0, 0.24, 0.45) * swirl;
+      baseColor += vec3(0.05, 0.36, 0.55) * (0.4 * fresnel + 0.35 * u_proximity);
+      baseColor += vec3(0.02, 0.1, 0.22) * (u_proximity * 0.6);
+
+      float alpha = smoothstep(1.0, 0.94, radius);
+      gl_FragColor = vec4(baseColor, alpha);
+    }
+  `;
+
+  const program = createProgram(gl, vertexSource, fragmentSource);
+  const positionLocation = gl.getAttribLocation(program, "a_position");
+
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([
+      -1, -1,
+      1, -1,
+      -1, 1,
+      -1, 1,
+      1, -1,
+      1, 1,
+    ]),
+    gl.STATIC_DRAW
+  );
+
+  const uniforms = {
+    resolution: gl.getUniformLocation(program, "u_resolution"),
+    time: gl.getUniformLocation(program, "u_time"),
+    proximity: gl.getUniformLocation(program, "u_proximity"),
+    tilt: gl.getUniformLocation(program, "u_tilt"),
+  };
+
+  const renderer = {
+    gl,
+    program,
+    buffer,
+    uniforms,
+    start: performance.now(),
+    width: 0,
+    height: 0,
+    proximity: 0,
+    tiltX: 0,
+    tiltY: 0,
+  };
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = orbCanvas.getBoundingClientRect();
+    const width = Math.floor(rect.width * dpr);
+    const height = Math.floor(rect.height * dpr);
+    if (width !== renderer.width || height !== renderer.height) {
+      renderer.width = width;
+      renderer.height = height;
+      orbCanvas.width = width;
+      orbCanvas.height = height;
+      gl.viewport(0, 0, width, height);
+    }
+  }
+
+  function draw(now) {
+    resize();
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(positionLocation);
+    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+
+    gl.uniform2f(uniforms.resolution, renderer.width, renderer.height);
+    gl.uniform1f(uniforms.time, (now - renderer.start) / 1000);
+    gl.uniform1f(uniforms.proximity, renderer.proximity);
+    gl.uniform2f(uniforms.tilt, renderer.tiltX, renderer.tiltY);
+
+    gl.clearColor(0.0, 0.0, 0.0, 0.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    requestAnimationFrame(draw);
+  }
+
+  requestAnimationFrame(draw);
+  window.addEventListener("resize", resize);
+  resize();
+
+  return renderer;
+}
+
 function init() {
   setStatus("Pulling in your location…");
-  renderSuggestionChips();
-  pushSmartMessage("Ask for what you need: water, coffee, sanctuary. Quick intents are standing by.", "insight");
+  setHudMessage("Hold to speak or type what you need. The orb will align once it finds you.");
+  state.orbRenderer = initOrbRenderer();
   setupVoice();
   setupManualSearch();
   startGeolocation();

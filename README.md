@@ -4,10 +4,9 @@ Experimental web prototype for a tactile, voice-driven compass orb that guides y
 
 ## Features
 - Voice or manual query entry triggers a nearby place lookup (powered by OpenStreetMap's Nominatim API).
-- Animated orb with layered parallax, 2D pointer, and tilt-driven depth. The orb reacts to phone pitch/roll via `DeviceOrientationEvent`.
-- Smart intent feed that writes back conversational cues (direction, distance, context hints) and curates quick intents for one-tap requests.
-- Distance readout updates in real time as you move; subtle haptic feedback (`navigator.vibrate`) fires once you draw close.
-- Graceful fallback when motion permissions are denied: the orb reverts to flat mode but still shows the bearing.
+- Immersive WebGL orb with shader-driven lighting, subtle swirl, and tilt-responsive parallax. The orb is the single focal point, with a minimal HUD whispering guidance.
+- Direction pointer rides above the orb, updating with compass heading; distance and haptic feedback react as you approach the target.
+- Graceful fallback when motion permissions are denied: the orb freezes in a flat state but heading + distance still display.
 
 ## Getting Started
 1. Serve the project (any static file server works). Example: `python -m http.server 8080`.
@@ -15,9 +14,8 @@ Experimental web prototype for a tactile, voice-driven compass orb that guides y
 3. Grant location, motion/compass, and microphone permissions when prompted.
 4. Hold the **Hold to Speak** button and say what you are after, or type it and tap **Go**.
 
-### Smart replies & quick intents
-- The "Signal" feed surfaces tailored replies such as estimated walking time, compass headings, or contextual nudges based on the intent (water, coffee, quiet spot, etc.).
-- Quick intents offer a small chip collection ("Water", "Coffee", "Transit"...) that trigger an immediate search. Extend this array in `main.js` (`baseIntents`) or persist user favorites to make it personal.
+### Smart replies
+- Instead of a feed of cards, the HUD surfaces one concise response at a time—estimated walking minutes, compass headings, and contextual nudges derived from your intent (“water”, “coffee”, “quiet spot”).
 
 ## Configuration Notes
 - The default search radius biases to roughly a 6 km square around the user's current position. Adjust `delta` in `main.js` (`fetchDestination`) for broader or tighter hunts.
@@ -25,7 +23,8 @@ Experimental web prototype for a tactile, voice-driven compass orb that guides y
 - Nominatim requests must respect their usage policy:
   - Host the app behind a domain with a meaningful `Referer`.
   - Consider running your own proxy or geocoder for production use and caching frequent intents (water, washroom, etc.).
-- Device tilt drives the orb's parallax layers. On platforms that mask motion sensors, the orb will stay in flat mode and the feed will call this out.
+- Device tilt drives the orb shader; on platforms that mask motion sensors the orb stays flat and the HUD calls this out.
+- WebGL is required for the live orb. If the context fails, the CSS fallback still renders a static sphere and the app remains usable.
 
 ## Roadmap Ideas
 1. **Saved crystals:** A swipeable row of intent "orbs" that store user-defined shortcuts (water, home, coffee) with contextual color palettes.
