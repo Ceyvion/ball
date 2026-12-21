@@ -101,7 +101,18 @@ async function json(url, signal) {
   signal.addEventListener("abort", cancel);
   const timer = setTimeout(cancel, 10500);
   try {
-    const r = await fetch(url, { signal: abort.signal });
+    const endpoint = new URL(url);
+    const useServer =
+      endpoint.hostname === "photon.komoot.io" &&
+      !["localhost", "127.0.0.1"].includes(location.hostname);
+    const r = useServer
+      ? await fetch("/api/places", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(Object.fromEntries(endpoint.searchParams)),
+          signal: abort.signal,
+        })
+      : await fetch(url, { signal: abort.signal });
     if (!r.ok) throw Error("Lookup unavailable");
     const value = await r.json();
     if (cache.size > 50) cache.delete(cache.keys().next().value);
