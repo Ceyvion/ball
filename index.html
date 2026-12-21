@@ -1,66 +1,167 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0a2d" />
+    <meta
+      name="description"
+      content="Ask for a place or a need. Follow a glowing compass to coffee, water, a park or a saved spot."
+    />
     <title>Orb Compass</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="preload" as="image" href="assets/flow.webp" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="assets/sans.woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
   </head>
   <body>
-    <main class="app">
-      <header class="header">
-        <h1 class="title">Orb Compass</h1>
-        <p class="subtitle">
-          Ask for what you need and follow the glow.
-        </p>
-      </header>
-
-      <section class="controls">
-        <button id="voice-button" class="voice-button" aria-label="Start voice search">
-          Hold to Speak
+    <main>
+      <canvas id="scene" hidden aria-hidden="true"></canvas>
+      <header>
+        <button id="brand" aria-label="Orb Compass, return to search">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="15" />
+            <path d="M22 8 18.5 18 10 24 13.5 14Z" />
+            <path fill="currentColor" d="M22 8 18.5 18 13.5 14Z" /></svg
+          >Orb Compass
         </button>
-        <div class="input-wrapper">
-          <input
-            type="text"
-            id="query-input"
-            class="query-input"
-            placeholder="Try 'water', 'coffee', or 'home'"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button id="search-button" class="search-button" aria-label="Search">
-            Go
-          </button>
+        <button
+          class="round glass"
+          id="saved"
+          aria-label="Saved places"
+          title="Saved places"
+          data-icon="bookmark"
+        ></button>
+        <button
+          class="round glass"
+          id="settings"
+          aria-label="Settings"
+          title="Settings"
+          data-icon="sliders-horizontal"
+        ></button>
+      </header>
+      <div id="instrument">
+        <div id="glow"></div>
+        <svg id="dial" viewBox="0 0 500 500" aria-hidden="true"></svg>
+        <div id="needle" aria-hidden="true">
+          <svg viewBox="0 0 30 220" aria-hidden="true">
+            <path fill="#fff" d="M15 0 0 115H15Z" />
+            <path fill="#e5efff" d="M15 0 30 115H15Z" />
+            <path fill="#fff" opacity=".72" d="M15 220 0 115H15Z" />
+            <path fill="#e2deff" opacity=".55" d="M15 220 30 115H15Z" />
+          </svg>
         </div>
-        <p id="status-text" class="status-text"></p>
-      </section>
-
-      <section class="hud" aria-live="polite" role="status">
-        <p id="hud-message" class="hud-message">Ask for what you need.</p>
-      </section>
-
-      <section class="orb-section">
-        <div class="orb" id="orb">
-          <div class="orb-shell" id="orb-shell">
-            <canvas id="orb-canvas" class="orb-canvas"></canvas>
-            <div class="orb-pointer" id="orb-pointer"></div>
-            <div class="orb-marker" id="orb-marker"></div>
+        <button
+          id="sphere"
+          aria-label="Enable device compass"
+          title="Enable device compass"
+        ></button>
+      </div>
+      <section id="panel">
+        <div id="start">
+          <h1>Where to?</h1>
+          <form id="ask" class="glass">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Ask for a place or a need"
+              aria-label="Find a destination"
+              enterkeyhint="search"
+              autocomplete="off"
+              maxlength="160"
+              required
+            />
+            <button
+              class="round mint"
+              type="button"
+              id="speak"
+              aria-label="Voice search"
+              data-icon="mic"
+            ></button>
+            <button
+              class="round mint"
+              type="submit"
+              id="go"
+              aria-label="Search"
+              data-icon="arrow-right"
+              hidden
+            ></button>
+          </form>
+          <div id="shortcuts">
+            <button class="glass" data-icon="coffee">Coffee</button>
+            <button class="glass" data-icon="droplet">Water</button>
+            <button class="glass" data-icon="trees">Parks</button>
+            <button class="glass" data-icon="house">Home</button>
           </div>
-          <div class="orb-shadow"></div>
         </div>
-        <div class="destination-info">
-          <h2 id="destination-name" class="destination-name">Awaiting intent</h2>
-          <p id="destination-distance" class="destination-distance"></p>
+        <div id="guide" hidden>
+          <div id="readout"></div>
+          <a
+            id="credit"
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noopener"
+            >© OpenStreetMap</a
+          >
+          <div id="destination">
+            <button
+              aria-label="Previous place"
+              class="round glass"
+              id="prev"
+              data-icon="chevron-left"
+            ></button
+            ><button id="details" aria-label="Place details">
+              <span id="place"></span><span id="address"></span></button
+            ><button
+              aria-label="Next place"
+              class="round glass"
+              id="next"
+              data-icon="chevron-right"
+            ></button>
+          </div>
+          <button id="hint"></button>
+          <div class="actions">
+            <button class="glass" id="back" data-icon="x">End</button>
+            <button class="glass" id="save" data-icon="bookmark">Save</button>
+            <a
+              class="mint"
+              id="maps"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-icon="arrow-up-right"
+              >Maps</a
+            >
+          </div>
         </div>
+        <button id="origin">
+          <span data-icon="locate"></span
+          ><span id="where">Set your location</span
+          ><span data-icon="chevron-down"></span>
+        </button>
       </section>
-
-      <footer class="footer">
-        <p>
-          Enable motion, microphone, and location permissions for the full experience.
-        </p>
-      </footer>
     </main>
-
-    <script type="module" src="main.js"></script>
+    <dialog aria-labelledby="title">
+      <div class="heading">
+        <h2 id="title"></h2>
+        <button
+          aria-label="Close"
+          id="close"
+          class="round glass"
+          data-icon="x"
+        ></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="notice" role="status"></div>
   </body>
 </html>
